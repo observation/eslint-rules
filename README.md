@@ -404,6 +404,67 @@ rules: {
 ...
 ```
 
+## No Slow Absence Check In WaitFor
+
+This ESLint rule ensures that a React Native Testing Library test checks in `waitFor` that an element is gone with `.not.toBeOnTheScreen()`. When `toBeFalsy()` fails because the element is still on the screen, Jest prints the whole element tree in the error message. That takes about 1 s per attempt, which slows down the test and can exceed the `waitFor` timeout, making the test flaky. `.not.toBeOnTheScreen()` does the same check in a few milliseconds.
+
+Inside a `waitFor` callback, the rule reports `toBeFalsy()`, `toBeNull()`, `toBeUndefined()`, `not.toBeTruthy()` and `not.toBeDefined()` on the result of a `queryBy*`, `getBy*`, `queryAllBy*` or `getAllBy*` query, also when called on `screen` or stored in a variable first. Presence checks such as `toBeTruthy()` are cheap when they fail, and are not reported.
+
+## Examples
+
+<table>
+<tr>
+<td> ❌ Incorrect </td> <td> ✅ Correct </td>
+</tr>
+<tr>
+<td>
+
+```typescript
+await waitFor(() => expect(queryByText('Text')).toBeFalsy())
+```
+</td>
+<td>
+
+```typescript
+await waitFor(() => expect(queryByText('Text')).not.toBeOnTheScreen())
+```
+</td>
+</tr>
+
+<tr>
+<td>
+
+```typescript
+await waitFor(() => {
+    expect(screen.queryByText('Text')).not.toBeTruthy()
+})
+```
+</td>
+<td>
+
+```typescript
+await waitFor(() => {
+    expect(screen.queryByText('Text')).not.toBeOnTheScreen()
+})
+```
+</td>
+</tr>
+</table>
+
+## Autofix
+
+`queryBy*` checks are fixed to `.not.toBeOnTheScreen()`. Checks on `getBy*` and `*AllBy*` queries are reported without a fix: `getBy*` throws when the element is absent and `*AllBy*` returns an array, so the query has to be changed to `queryBy*` as well.
+
+## Configuration
+The rule has no options:
+```
+...
+rules: {
+    'observation/no-slow-absence-check-in-waitfor': 'error',
+}
+...
+```
+
 # Build & publish
 
 1. run `tsc` in the working folder, this creates the javascript files that will be run by ESLint
