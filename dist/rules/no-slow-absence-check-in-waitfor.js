@@ -6,14 +6,16 @@ const createRule = utils_1.ESLintUtils.RuleCreator(() => "https://github.com/obs
 const falsyMatchers = ["toBeFalsy", "toBeNull", "toBeUndefined"];
 const negatedTruthyMatchers = ["toBeTruthy", "toBeDefined"];
 const queryPattern = /^(query|get)(All)?By/;
+/**
+ * Name of the property in `x.name`, or undefined for a computed property such as `x[name]`
+ */
 const getPropertyName = (node) => (0, utils_2.isIdentifier)(node.property) && !node.computed ? node.property.name : undefined;
 /**
  * Name of the query in `queryByText(...)` or `screen.queryByText(...)`
  */
 const getQueryName = (node) => {
-    if (!(0, utils_2.isCallExpression)(node)) {
+    if (!(0, utils_2.isCallExpression)(node))
         return undefined;
-    }
     const { callee } = node;
     const name = (0, utils_2.isIdentifier)(callee) ? callee.name : (0, utils_2.isMemberExpression)(callee) ? getPropertyName(callee) : undefined;
     return name !== undefined && queryPattern.test(name) ? name : undefined;
@@ -23,43 +25,37 @@ const getQueryName = (node) => {
  * `const element = queryByText('x')`
  */
 const getQueryNameOfValue = (context, node) => {
-    if (!(0, utils_2.isIdentifier)(node)) {
+    if (!(0, utils_2.isIdentifier)(node))
         return getQueryName(node);
-    }
     const variable = utils_1.ASTUtils.findVariable(context.sourceCode.getScope(node), node);
-    if (!variable || variable.defs.length !== 1) {
+    if (!variable || variable.defs.length !== 1)
         return undefined;
-    }
     const [definition] = variable.defs;
     const isReassigned = variable.references.some((reference) => reference.isWrite() && reference.identifier !== definition.name);
-    if (isReassigned || !(0, utils_2.isVariableDeclarator)(definition.node) || !definition.node.init) {
+    if (isReassigned || !(0, utils_2.isVariableDeclarator)(definition.node) || !definition.node.init)
         return undefined;
-    }
     return getQueryName(definition.node.init);
 };
+/**
+ * `expect(x)` with an argument
+ */
 const isExpectCall = (node) => (0, utils_2.isCallExpression)(node) && (0, utils_2.isIdentifier)(node.callee) && node.callee.name === "expect" && node.arguments.length > 0;
 /**
  * `expect(x).toBeFalsy()` or `expect(x).not.toBeTruthy()`: returns the `expect(x)` call
  */
 const getAbsenceCheckExpectCall = (node) => {
     const { callee } = node;
-    if (!(0, utils_2.isMemberExpression)(callee)) {
+    if (!(0, utils_2.isMemberExpression)(callee))
         return undefined;
-    }
     const matcher = getPropertyName(callee);
-    if (matcher === undefined) {
+    if (matcher === undefined)
         return undefined;
-    }
-    if (falsyMatchers.includes(matcher) && isExpectCall(callee.object)) {
-        return callee.object;
-    }
     const { object } = callee;
-    if (negatedTruthyMatchers.includes(matcher) &&
-        (0, utils_2.isMemberExpression)(object) &&
-        getPropertyName(object) === "not" &&
-        isExpectCall(object.object)) {
+    if (falsyMatchers.includes(matcher) && isExpectCall(object))
+        return object;
+    const isNot = (0, utils_2.isMemberExpression)(object) && getPropertyName(object) === "not";
+    if (negatedTruthyMatchers.includes(matcher) && isNot && isExpectCall(object.object))
         return object.object;
-    }
     return undefined;
 };
 const isWaitForCall = (node) => (0, utils_2.isCallExpression)(node) && (0, utils_2.isIdentifier)(node.callee) && node.callee.name === "waitFor";
@@ -67,26 +63,20 @@ const isWaitForCall = (node) => (0, utils_2.isCallExpression)(node) && (0, utils
  * Whether the node is inside the callback of `waitFor(callback)`
  */
 const isInWaitForCallback = (node) => {
-    let child = node;
-    let current = node.parent;
-    while (current) {
-        if (isWaitForCall(current) && current.arguments[0] === child) {
-            return true;
-        }
-        child = current;
-        current = current.parent;
-    }
-    return false;
+    const { parent } = node;
+    if (!parent)
+        return false;
+    if (isWaitForCall(parent) && parent.arguments[0] === node)
+        return true;
+    return isInWaitForCallback(parent);
 };
 const checkCallExpression = (context, node) => {
     const expectCall = getAbsenceCheckExpectCall(node);
-    if (!expectCall) {
+    if (!expectCall)
         return;
-    }
     const queryName = getQueryNameOfValue(context, expectCall.arguments[0]);
-    if (queryName === undefined || !isInWaitForCallback(node)) {
+    if (queryName === undefined || !isInWaitForCallback(node))
         return;
-    }
     // getBy* throws when the element is absent, and *AllBy* returns an array, so these can't be fixed by changing the matcher only
     const isFixable = queryName.startsWith("queryBy");
     context.report({

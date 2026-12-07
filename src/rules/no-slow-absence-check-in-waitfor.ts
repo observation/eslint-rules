@@ -15,6 +15,9 @@ const negatedTruthyMatchers = ["toBeTruthy", "toBeDefined"]
 
 const queryPattern = /^(query|get)(All)?By/
 
+/**
+ * Name of the property in `x.name`, or undefined for a computed property such as `x[name]`
+ */
 const getPropertyName = (node: TSESTree.MemberExpression) =>
   isIdentifier(node.property) && !node.computed ? node.property.name : undefined
 
@@ -22,9 +25,7 @@ const getPropertyName = (node: TSESTree.MemberExpression) =>
  * Name of the query in `queryByText(...)` or `screen.queryByText(...)`
  */
 const getQueryName = (node: TSESTree.Node): string | undefined => {
-  if (!isCallExpression(node)) {
-    return undefined
-  }
+  if (!isCallExpression(node)) return undefined
   const { callee } = node
   const name = isIdentifier(callee) ? callee.name : isMemberExpression(callee) ? getPropertyName(callee) : undefined
   return name !== undefined && queryPattern.test(name) ? name : undefined
@@ -35,21 +36,18 @@ const getQueryName = (node: TSESTree.Node): string | undefined => {
  * `const element = queryByText('x')`
  */
 const getQueryNameOfValue = (context: Context, node: TSESTree.Node): string | undefined => {
-  if (!isIdentifier(node)) {
-    return getQueryName(node)
-  }
+  if (!isIdentifier(node)) return getQueryName(node)
   const variable = ASTUtils.findVariable(context.sourceCode.getScope(node), node)
-  if (!variable || variable.defs.length !== 1) {
-    return undefined
-  }
+  if (!variable || variable.defs.length !== 1) return undefined
   const [definition] = variable.defs
   const isReassigned = variable.references.some((reference) => reference.isWrite() && reference.identifier !== definition.name)
-  if (isReassigned || !isVariableDeclarator(definition.node) || !definition.node.init) {
-    return undefined
-  }
+  if (isReassigned || !isVariableDeclarator(definition.node) || !definition.node.init) return undefined
   return getQueryName(definition.node.init)
 }
 
+/**
+ * `expect(x)` with an argument
+ */
 const isExpectCall = (node: TSESTree.Node): node is TSESTree.CallExpression =>
   isCallExpression(node) && isIdentifier(node.callee) && node.callee.name === "expect" && node.arguments.length > 0
 
@@ -58,25 +56,13 @@ const isExpectCall = (node: TSESTree.Node): node is TSESTree.CallExpression =>
  */
 const getAbsenceCheckExpectCall = (node: TSESTree.CallExpression) => {
   const { callee } = node
-  if (!isMemberExpression(callee)) {
-    return undefined
-  }
+  if (!isMemberExpression(callee)) return undefined
   const matcher = getPropertyName(callee)
-  if (matcher === undefined) {
-    return undefined
-  }
-  if (falsyMatchers.includes(matcher) && isExpectCall(callee.object)) {
-    return callee.object
-  }
+  if (matcher === undefined) return undefined
   const { object } = callee
-  if (
-    negatedTruthyMatchers.includes(matcher) &&
-    isMemberExpression(object) &&
-    getPropertyName(object) === "not" &&
-    isExpectCall(object.object)
-  ) {
-    return object.object
-  }
+  if (falsyMatchers.includes(matcher) && isExpectCall(object)) return object
+  const isNot = isMemberExpression(object) && getPropertyName(object) === "not"
+  if (negatedTruthyMatchers.includes(matcher) && isNot && isExpectCall(object.object)) return object.object
   return undefined
 }
 
@@ -86,28 +72,18 @@ const isWaitForCall = (node: TSESTree.Node): node is TSESTree.CallExpression =>
 /**
  * Whether the node is inside the callback of `waitFor(callback)`
  */
-const isInWaitForCallback = (node: TSESTree.Node) => {
-  let child = node
-  let current = node.parent
-  while (current) {
-    if (isWaitForCall(current) && current.arguments[0] === child) {
-      return true
-    }
-    child = current
-    current = current.parent
-  }
-  return false
+const isInWaitForCallback = (node: TSESTree.Node): boolean => {
+  const { parent } = node
+  if (!parent) return false
+  if (isWaitForCall(parent) && parent.arguments[0] === node) return true
+  return isInWaitForCallback(parent)
 }
 
 const checkCallExpression = (context: Context, node: TSESTree.CallExpression) => {
   const expectCall = getAbsenceCheckExpectCall(node)
-  if (!expectCall) {
-    return
-  }
+  if (!expectCall) return
   const queryName = getQueryNameOfValue(context, expectCall.arguments[0])
-  if (queryName === undefined || !isInWaitForCallback(node)) {
-    return
-  }
+  if (queryName === undefined || !isInWaitForCallback(node)) return
   // getBy* throws when the element is absent, and *AllBy* returns an array, so these can't be fixed by changing the matcher only
   const isFixable = queryName.startsWith("queryBy")
   context.report({
